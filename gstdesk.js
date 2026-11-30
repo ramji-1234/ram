@@ -272,9 +272,9 @@ export function initGstDesk(ctx) {
     return r;
   };
   // From a client's page: send it, then open GST Desk on that GSTIN
-  G.openClient = (cid, gstin) => !ver() ? G.open() : guard(async () => {
+  G.openClient = (cid, gstin, month) => !ver() ? G.open() : guard(async () => {
     await G.send([cid], { quiet: true });
-    await openTab('#gstin=' + encodeURIComponent(gstin || ''));
+    await openTab('#gstin=' + encodeURIComponent(gstin || '') + (month ? '&work=' + month : ''));
   }, '');
 
   /* ---------- page ---------- */

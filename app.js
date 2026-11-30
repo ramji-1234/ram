@@ -453,8 +453,7 @@ function vDashboard() {
   const progHtml = Object.entries(prog).sort((a, b) => a[1].due - b[1].due).filter(([, p]) => p.total && p.filed < p.total).map(([k, p]) => {
     const pct = Math.round(p.filed / p.total * 100), late = p.due < today && p.filed < p.total;
     const left = p.total - p.filed;
-    const gst = isGstForm(k), ym = perYm(p.period);
-    return `<div class="prog click" ${gst ? `data-act="gstWork" data-k="${esc(k)}" data-m="${ym}" title="Open GST Desk – Tally &amp; GST work${ym ? ' for ' + esc(p.period) : ''}"` : `data-act="dueOpenForm" data-k="${esc(k)}" title="Show pending ${esc(k)}"`}><div class="prog-h"><b>${esc(k)}</b><span class="muted small">${p.periods.size > 1 ? p.periods.size + ' periods' : esc(p.period)} · due ${p.due.getDate()} ${MONS[p.due.getMonth()]}${p.due.getFullYear() !== today.getFullYear() ? ' ' + p.due.getFullYear() : ''}</span>
+    return `<div class="prog click" data-act="dueOpenForm" data-k="${esc(k)}" title="Show pending ${esc(k)}${isGstForm(k) ? ' – click a client there to open it in GST Desk' : ''}"><div class="prog-h"><b>${esc(k)}</b><span class="muted small">${p.periods.size > 1 ? p.periods.size + ' periods' : esc(p.period)} · due ${p.due.getDate()} ${MONS[p.due.getMonth()]}${p.due.getFullYear() !== today.getFullYear() ? ' ' + p.due.getFullYear() : ''}</span>
       <span class="prog-n ${late ? 'red' : ''}">${left ? `<span class="${late ? 'red' : ''}">${left} pending</span>` : '<span class="ok">All filed</span>'}<small class="muted"> ${p.filed}/${p.total}</small></span></div>
       <div class="bar big"><i style="width:${pct}%" class="${pct === 100 ? 'done' : late ? 'late' : ''}"></i></div></div>`;
   }).join('') + doneHtml || '<p class="muted small">Nothing due this month. 🎉</p>';
@@ -622,7 +621,7 @@ function vDue() {
     ${rs.length < g.rs.length ? `<div class="fchip">Showing ${rs.length} of ${g.rs.length} — filtered by column <a href="#" data-act="dueColClear">✕ clear filters</a></div>` : ''}
     <table class="tbl"><thead><tr>${hcell('client', 'Client')}${hcell('period', 'Period')}${hcell('due', 'Due')}${isAdmin() ? hcell('status', 'Task status') : ''}<th></th></tr></thead><tbody>
     ${rs.map(r => `<tr class="${r.overdue ? 'od' : ''}" ${dragOk(g) && r.gstin ? `draggable="true" data-drag-cid="${r.c.id}" data-drag-gstin="${esc(r.gstin)}" data-drag-from="${esc(g.name)}"` : ''}>
-      <td>${dragOk(g) && r.gstin ? '<span class="grip" title="Drag to IFF / Monthly">⠿</span>' : ''}<a href="#" data-act="open" data-id="${r.c.id}" data-tab="compliance">${esc(dispName(r.c))}</a>${r.gstin ? `<div class="muted tiny"><span class="mono">${esc(r.gstin)}</span>${subName(r.c) ? ' · ' + esc(subName(r.c)) : ''}</div>` : subName(r.c) ? `<div class="muted tiny">${esc(subName(r.c))}</div>` : ''}${r.note ? ` <span class="tag">${esc(r.note)}</span>` : ''}</td>
+      <td>${dragOk(g) && r.gstin ? '<span class="grip" title="Drag to IFF / Monthly">⠿</span>' : ''}${isGstForm(g.name) && r.gstin ? `<a href="#" data-act="gstClient" data-id="${r.c.id}" data-g="${esc(r.gstin)}" data-m="${perYm(r.period)}" title="Open ${esc(g.name)} ${esc(r.period)} for this client in GST Desk">${esc(dispName(r.c))}</a> <a href="#" class="tiny muted" data-act="open" data-id="${r.c.id}" data-tab="compliance" title="Client page in CA Desk">client ↗</a>` : `<a href="#" data-act="open" data-id="${r.c.id}" data-tab="compliance">${esc(dispName(r.c))}</a>`}${r.gstin ? `<div class="muted tiny"><span class="mono">${esc(r.gstin)}</span>${subName(r.c) ? ' · ' + esc(subName(r.c)) : ''}</div>` : subName(r.c) ? `<div class="muted tiny">${esc(subName(r.c))}</div>` : ''}${r.note ? ` <span class="tag">${esc(r.note)}</span>` : ''}</td>
       <td>${esc(r.period)}</td><td class="nowrap">${fmtDate(r.due)}<div class="tiny ${r.overdue ? 'red' : 'muted'}">${days(r.due)}</div></td>
       ${isAdmin() ? `<td class="nowrap tstat">${T.statusSelect(r)}</td>` : ''}
       <td class="nowrap">${isAdmin() ? `${remindBtns(r.c.id, r.key)} ${G1.button(r)}<button class="sm" data-act="markFiled" data-cid="${r.c.id}" data-key="${r.key}">${isPayKey(r.key) ? 'Mark paid' : 'Mark filed'}</button>` : ''}</td></tr>`).join('')}
@@ -1378,6 +1377,10 @@ const A = {
   dueColClear: () => { S.dueCol = { sort: S.dueCol?.sort || null, f: {} }; render(); },
   dueToggle: ({ k }) => { const o = S.dueOpen ||= new Set(); if (o.has('*')) { o.delete('*'); for (const b of document.querySelectorAll('[data-act=dueToggle]')) o.add(b.dataset.k); } o.has(k) ? o.delete(k) : o.add(k); render(); },
   dueDone: ({ k }) => { S.dueF ||= { range: dueDefault(), form: '', q: '', history: false }; S.dueF.done = true; S.dueF.range = thisMonthKey(); S.dueF.pick = false; S.dueDay = ''; S.dueOpen = new Set(k ? [k] : []); S.view = 'due'; render(); },
+  gstClient: ({ id, g, m }) => {
+    if (!GD.installed()) { toast('GST Desk is not added to this Chrome – opening the client page instead', 5000); return A.open({ id, tab: 'compliance' }); }
+    GD.openClient(id, g, m);
+  },
   gstWork: ({ k, m }) => { if (GD.installed()) GD.open('#work' + (m ? '=' + m : '')); else { toast(`${k}: GST Desk is not added to this Chrome yet – set it up here, or see the pending list in To-do list`, 7000); S.view = 'gstdesk'; render(); } },
   todoAdd: () => todoForm(),
   dueMode: ({ v }) => { S.dueF ||= { range: dueDefault(), form: '', q: '', history: false }; S.dueF.done = !!v; S.dueOpen = new Set(); S.dueDay = ''; render(); },
