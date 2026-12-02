@@ -263,7 +263,7 @@ const NAV_ICON = {
 const VERTS = [
   ['crm', 'CA Desk (CRM)', '', ['dashboard', 'clients', 'due', 'tasks', 'comps', 'dsc', 'import'], 'dashboard'],
   ['gst', 'GST Desk', '', ['gstdesk'], 'gstdesk'],
-  ['books', 'Books', '', ['books', 'bstat'], 'books'],
+  // Books (bookkeeping, books status) removed from the menu on request – its data stays saved
   ['pay', 'Vetan Payroll', '', ['payroll'], 'payroll'],
 ];
 const NAV_LABEL = { dashboard: 'Dashboard', clients: 'Masters', due: 'To-do list', tasks: 'Tasks', comps: 'Compliances', dsc: 'DSC register', import: 'Excel import', gstdesk: 'GST Desk', books: 'Bookkeeping', bstat: 'Books status', payroll: 'Vetan Payroll' };
@@ -324,8 +324,6 @@ function render() {
 const GO = [
   ['Dashboard', 'go', 'dashboard', 'home overview'], ['To-do list', 'go', 'due', 'due dates pending returns calendar to-do todo adhoc work'], ['Tasks', 'go', 'tasks', 'register board work'],
   ['Masters', 'go', 'clients', 'clients list business itr masters'], ['Compliances — tick clients for each compliance or work', 'go', 'comps', 'compliances applicable assign multiple clients select tick applicability work'],
-  ['Books status — bank, sales, purchase, journal updated till (sync from Tally)', 'go', 'bstat', 'books updated till last entry bank statement sales purchase journal pending data tally sync request data'],
-  ['Clients — bookkeeping: upload bills, review, post to Tally', 'go', 'books', 'bookkeeping tally bills invoices receipts bank statement post vouchers handwritten'],
   ['DSC register — digital signatures', 'go', 'dsc', 'dsc digital signature token expiry class 3'],
   ['GST Desk — GST portal extension: download GSTR-1 / 2B / 3B, import from GST portal, registration, Tally', 'go', 'gstdesk', 'gst desk extension returns download gstr1 gstr2b gstr3b portal import registration reconciliation'],
   ['Excel import', 'go', 'import', 'upload excel bulk'], ['Settings', 'go', 'settings', 'firm backup drive staff logins'], ['Work categories & staff', 'go', 'workflow', 'departments checklist staff automatic tasks'],
@@ -799,7 +797,6 @@ function vClient() {
     </div>
     ${S.creds.length ? `<div class="quick"><span class="muted small">Quick login:</span>
       ${S.creds.map(cr => `<button class="sm pill" data-act="login" data-id="${cr.id}">${esc(portalByKey(cr.portal).short)}${cr.gstin && regsOf(c).length > 1 ? ' ' + esc(stateOf(cr.gstin) || cr.gstin.slice(0, 2)) : ''} ↗</button>`).join('')}</div>` : ''}
-    ${S.cid ? BS.clientLine(S.clients.find(x => x.id === S.cid) || c) : ''}
   </section>
   <div class="tabs">${tabs.map(([t, l]) => `<button class="${S.tab === t ? 'on' : ''}" data-act="tab" data-t="${t}">${l}</button>`).join('')}</div>
   <section class="card">${({ master: tMaster, logins: tLogins, docs: tDocs, compliance: tCompliance, access: tAccess, tasks: T.tClientTasks, gst: tGst, dsc: () => DSC.clientTab() })[S.tab]?.() || ''}</section>`;
@@ -1239,10 +1236,10 @@ const extCard = (compact = false) => {
     <p class="muted small mt">One Chrome extension for everything – nothing to install on the computer. <b>GST Desk</b> (client master linked with your Masters, GST registration filling, bulk GSTR-1/2B/3B downloads, import from GST portal, Tally &amp; GST work, GSTR-1 upload) and the <b>portal helper</b> – fills the user ID and password on GST, Income Tax, TRACES, MCA, EPFO and ESIC when you click Login (you type the CAPTCHA/OTP), lets CA Desk read from Tally and checks filing frequency. It only runs on CA Desk and those portals and never changes Tally data unless you approve entries in CA Desk.</p>`;
 };
 // Settings: one page with a tab per module – opens on the module you are in; every module's settings reachable from anywhere
-const SET_TABS = [['general', 'General'], ['crm', 'CA Desk (CRM)'], ['gst', 'GST Desk'], ['books', 'Books'], ['pay', 'Vetan Payroll']];
+const SET_TABS = [['general', 'General'], ['crm', 'CA Desk (CRM)'], ['gst', 'GST Desk'], ['pay', 'Vetan Payroll']];
 const lsGet = k => { try { return localStorage.getItem(k) || ''; } catch { return ''; } };
 function vSettings() {
-  const tab = S.setTab || ({ gst: 'gst', books: 'books', pay: 'pay' }[S.vert] || 'general');
+  const tab = S.setTab || ({ gst: 'gst', pay: 'pay' }[S.vert] || 'general');
   const tabs = `<div class="set-tabs">${SET_TABS.map(([k, l]) => `<button class="${tab === k ? 'on' : ''}" data-act="setTab" data-t="${k}">${l}</button>`).join('')}</div>`;
   const body = {
     general: `
