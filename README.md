@@ -122,3 +122,12 @@ firebase-config.js                 your Firebase keys
 firestore.rules                    security rules — paste into Firebase console
 extension/                         CA Desk Autofill Chrome extension
 ```
+
+
+## Other CA firms (multi-firm)
+
+The host firm (SM Consultancy) keeps its data at the top level (`clients`, `tasks`, `meta`). Every other CA firm gets
+its own space under `firms/{firmId}/…` and its users carry `firmId`; CA Desk prefixes every read/write automatically.
+Add a firm in **Settings → General → Other CA firms** (firm name + the owner's sign-in email); the owner signs in with
+that email (Google sign-in, or an email-verified password login) and lands in an empty CA Desk of their own.
+**Publish the latest `firestore.rules`** in the Firebase console before adding the first firm.

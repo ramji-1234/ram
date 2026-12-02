@@ -24,9 +24,38 @@ const M = LOCAL ? await import('./local-db.js')
 const {
   initializeApp, getAuth, onAuthStateChanged, signInWithEmailAndPassword, signOut,
   createUserWithEmailAndPassword, sendPasswordResetEmail,
-  getFirestore, doc, getDoc, setDoc, updateDoc, addDoc, deleteDoc, collection, collectionGroup,
-  getDocs, query, where, writeBatch, serverTimestamp, arrayUnion
+  getFirestore, getDoc, deleteDoc, where, serverTimestamp, arrayUnion
 } = M;
+
+/* ================= firms (multi-firm) =================
+   SM Consultancy's data stays where it always was (clients, tasks, meta at the top). Every other CA firm gets its own
+   space under firms/{firmId}/…; its users carry firmId. All reads/writes go through these wrappers, so the rest of the
+   app does not need to know which firm is signed in. */
+let FID = '';
+const TENANT = new Set(['clients', 'tasks', 'meta']);
+const pre = segs => FID && TENANT.has(segs[0]) ? ['firms', FID, ...segs] : segs;
+const doc = (base, ...s) => (s.length && typeof s[0] === 'string' && !base?.path) ? M.doc(base, ...pre(s)) : M.doc(base, ...s);
+const collection = (base, ...s) => (!base?.path) ? M.collection(base, ...pre(s)) : M.collection(base, ...s);
+// collection-group reads (filings, logins): a firm sees only its own (those rows carry firmId)
+const HOSTGROUP = new WeakSet();
+// another firm: read each of its clients' sub-collection instead (no extra Firebase index needed)
+const collectionGroup = (d, name) => { if (FID) return { __fanout: name }; const q = M.collectionGroup(d, name); try { HOSTGROUP.add(q); } catch { /* local mode */ } return q; };
+const query = (q, ...f) => { const r = M.query(q, ...f); try { if (HOSTGROUP.has(q)) HOSTGROUP.add(r); } catch { /* local mode */ } return r; };
+// the host firm's collection-group reads leave out other firms' rows
+const getDocs = async q => {
+  if (q && q.__fanout) {
+    const ids = (await M.getDocs(collection(db, 'clients'))).docs.map(d => d.id), docs = [];
+    for (let i = 0; i < ids.length; i += 20) (await Promise.all(ids.slice(i, i + 20).map(id => M.getDocs(collection(db, 'clients', id, q.__fanout))))).forEach(s => docs.push(...s.docs));
+    return { docs, size: docs.length, empty: !docs.length, forEach: fn => docs.forEach(fn) };
+  }
+  const s = await M.getDocs(q); let tagged = false; try { tagged = HOSTGROUP.has(q); } catch { /* local mode */ }
+  if (!tagged) return s; const docs = s.docs.filter(d => !d.ref.path.startsWith('firms/'));
+  return { docs, size: docs.length, empty: !docs.length, forEach: fn => docs.forEach(fn) }; };
+const stamp = (path, data) => FID && /\/(credentials|filings)(\/|$)/.test(path || '') && data && typeof data === 'object' ? { ...data, firmId: FID } : data;
+const setDoc = (ref, data, o) => o ? M.setDoc(ref, stamp(ref.path, data), o) : M.setDoc(ref, stamp(ref.path, data));
+const addDoc = (ref, data) => M.addDoc(ref, stamp(ref.path, data));
+const updateDoc = (ref, ...a) => M.updateDoc(ref, ...a);
+const writeBatch = d => { const b = M.writeBatch(d); const set = b.set.bind(b); b.set = (ref, data, o) => o ? set(ref, stamp(ref.path, data), o) : set(ref, stamp(ref.path, data)); return b; };
 
 /* ================= setup ================= */
 const fbApp = initializeApp(firebaseConfig);
@@ -156,16 +185,34 @@ async function saveCustomComps(items) {
   await setDoc(doc(db, 'meta', 'comps'), { items, updatedAt: serverTimestamp() });
 }
 async function boot(u) {
+  FID = '';
   try {
     const s = await getDoc(doc(db, 'meta', 'setup'));
     S.setup = s.exists(); S.firm = s.exists() ? s.data().firmName || '' : ''; S.trackFrom = s.exists() ? s.data().trackFrom || '' : '';
   } catch { S.setup = true; }
   document.title = S.firm ? `${S.firm} · CA Desk` : 'CA Desk';
   if (!u) { S.profile = null; return renderLogin(); }
-  const p = await getDoc(doc(db, 'users', u.uid)).catch(() => null);
+  let p = await getDoc(doc(db, 'users', u.uid)).catch(() => null);
+  if (!p?.exists() && u.email && !LOCAL) {   // first sign-in of someone you gave access to by email (another firm's CA, or staff)
+    const inv = await getDoc(doc(db, 'invites', u.email.toLowerCase())).catch(() => null);
+    if (inv?.exists()) {
+      const x = inv.data();
+      await setDoc(doc(db, 'users', u.uid), { role: x.role || 'admin', ...(x.firmId ? { firmId: x.firmId } : {}), name: x.name || u.displayName || '', email: u.email, createdAt: serverTimestamp() }).catch(e => console.warn('invite', e));
+      p = await getDoc(doc(db, 'users', u.uid)).catch(() => null);
+    }
+  }
   const role = p?.exists() ? p.data().role : null;
   if (role !== 'admin' && role !== 'client') return renderNoAccess(u);
   S.profile = { uid: u.uid, email: u.email, ...p.data() };
+  FID = S.profile.firmId || '';
+  if (FID) {   // another firm: its name and settings live in its own space
+    const f = await getDoc(M.doc(db, 'firms', FID)).catch(() => null);
+    const ms = await getDoc(doc(db, 'meta', 'setup')).catch(() => null);
+    S.firm = ms?.exists() && ms.data().firmName || (f?.exists() ? f.data().name : '') || 'CA Desk';
+    S.trackFrom = ms?.exists() ? ms.data().trackFrom || '' : '';
+    if (!ms?.exists() && isAdmin()) await setDoc(doc(db, 'meta', 'setup'), { firmName: S.firm, createdAt: serverTimestamp() }).catch(() => {});
+    document.title = `${S.firm} · CA Desk`;
+  }
   if (isAdmin()) {
     if (!S.trackFrom) { S.trackFrom = todayISO(); updateDoc(doc(db, 'meta', 'setup'), { trackFrom: S.trackFrom }).catch(() => {}); }
     await loadCustomComps(); await loadClients(); await loadAllFilings(); await T.load(); loadGstLoginFlags(); S.view = 'dashboard'; if (isAdmin()) GD.fromHash(); autoTasks(); setTimeout(extAutoUpdate, 3000); setTimeout(() => GD.autoUpdate(), 5000); setTimeout(() => GD.sync(), 4000); setTimeout(() => GD.checkDup(), 2500);
@@ -1238,11 +1285,24 @@ const extCard = (compact = false) => {
 // Settings: one page with a tab per module – opens on the module you are in; every module's settings reachable from anywhere
 const SET_TABS = [['general', 'General'], ['crm', 'CA Desk (CRM)'], ['gst', 'GST Desk'], ['pay', 'Vetan Payroll']];
 const lsGet = k => { try { return localStorage.getItem(k) || ''; } catch { return ''; } };
+// Other CA firms using CA Desk on your Firebase (only you, the host, see this). Each firm sees only its own data.
+function firmsCard() {
+  if (!S.firms) { S.firms = []; getDocs(M.collection(db, 'firms')).then(q => { S.firms = q.docs.map(d => ({ id: d.id, ...d.data() })).sort((a, b) => (a.name || '').localeCompare(b.name || '')); if (S.view === 'settings') render(); }).catch(e => { S.firmsErr = e.message; render(); }); }
+  return `<section class="card"><h2>Other CA firms</h2>
+    <p class="muted small">Give another CA firm its own CA Desk on your Firebase. They sign in with the email you enter here (Google or email + password) and see only their own clients – never yours, and you work only in yours.</p>
+    ${S.firmsErr ? `<p class="warn small">${esc(S.firmsErr)} – publish the latest firestore.rules in the Firebase console (Firestore → Rules).</p>` : ''}
+    ${S.firms.length ? `<table class="tbl"><thead><tr><th>Firm</th><th>Owner login</th><th>Added</th><th></th></tr></thead><tbody>${S.firms.map(f => `<tr class="${f.disabled ? 'muted' : ''}"><td><b>${esc(f.name)}</b></td><td>${esc(f.ownerName || '')}<div class="small muted">${esc(f.ownerEmail || '')}</div></td><td class="small">${f.createdAt?.toDate ? isoToDisp(f.createdAt.toDate().toISOString().slice(0, 10)) : ''}</td>
+      <td>${f.disabled ? `<button class="sm" data-act="firmOn" data-id="${f.id}">Give access again</button>` : `<button class="sm danger" data-act="firmOff" data-id="${f.id}">Stop access</button>`}</td></tr>`).join('')}</tbody></table>` : '<p class="muted small">No other firm yet.</p>'}
+    <form data-form="firmAdd" class="grid narrow mt"><label>Firm name<input name="name" required placeholder="e.g. Gupta &amp; Associates"></label><label>Owner's name<input name="owner" required></label>
+      <label class="span2">Owner's email (the one they sign in with)<input name="email" type="email" required placeholder="e.g. saurabh@fincomindia.in"></label>
+      <div class="span2"><button class="primary">Add firm</button></div></form></section>`;
+}
 function vSettings() {
   const tab = S.setTab || ({ gst: 'gst', pay: 'pay' }[S.vert] || 'general');
   const tabs = `<div class="set-tabs">${SET_TABS.map(([k, l]) => `<button class="${tab === k ? 'on' : ''}" data-act="setTab" data-t="${k}">${l}</button>`).join('')}</div>`;
   const body = {
     general: `
+  ${!LOCAL && !FID && isAdmin() ? firmsCard() : ''}
   <section class="card">
     <h2>Firm</h2>
     <form data-form="firm" class="grid narrow"><label>Firm name<input name="firm" value="${esc(S.firm)}" required></label>
@@ -1268,6 +1328,10 @@ function vSettings() {
       <label>Temporary password<input name="pw" required minlength="8" value="${genPw()}"></label>
       <div class="span2"><button class="primary">Create staff login</button></div>
     </form>
+    <h3 class="mt">Or allow a Google account</h3>
+    <p class="muted small">For someone who signs in with Google (or already has a login with that email). They get full access to this firm the first time they sign in.</p>
+    <form data-form="inviteStaff" class="grid narrow"><label>Name<input name="name" required></label><label>Google email<input name="email" type="email" required></label>
+      <div class="span2"><button class="primary">Allow this account</button></div></form>
   </section>`}`,
     crm: `
   <section class="card">
@@ -1307,8 +1371,8 @@ function vSettings() {
 }
 async function loadStaff() {
   const el = $('#staffList'); if (!el || LOCAL) return;
-  const snap = await getDocs(query(collection(db, 'users'), where('role', '==', 'admin')));
-  el.innerHTML = snap.docs.map(d => `<div>${esc(d.data().name || '')} — ${esc(d.data().email)}${d.id === S.profile.uid ? ' (you)' : ''}</div>`).join('');
+  const snap = await getDocs(FID ? query(collection(db, 'users'), where('firmId', '==', FID), where('role', '==', 'admin')) : query(collection(db, 'users'), where('role', '==', 'admin')));
+  el.innerHTML = snap.docs.filter(d => FID || !d.data().firmId).map(d => `<div>${esc(d.data().name || '')} — ${esc(d.data().email)}${d.id === S.profile.uid ? ' (you)' : ''}</div>`).join('');
 }
 
 /* ================= actions ================= */
@@ -1347,6 +1411,22 @@ const A = {
     if (email) guard(() => sendPasswordResetEmail(auth, email.trim()), 'Reset link sent — check your inbox.');
   },
   setTab: ({ t: tb }) => { S.setTab = tb; render(); if (tb === 'general') loadStaff(); },
+  firmOff: ({ id }) => { const f = S.firms.find(x => x.id === id); if (!confirm(`Stop access for ${f.name}? Their logins stop working; their data stays and access can be given again.`)) return;
+    guard(async () => {
+      await M.updateDoc(M.doc(db, 'firms', id), { disabled: true });
+      await M.deleteDoc(M.doc(db, 'invites', (f.ownerEmail || '').toLowerCase())).catch(() => {});
+      const us = await getDocs(query(M.collection(db, 'users'), where('firmId', '==', id)));
+      for (const u of us.docs) await M.updateDoc(u.ref, { role: 'revoked', was: u.data().role || '' });
+      S.firms = null; render();
+    }, 'Access stopped'); },
+  firmOn: ({ id }) => guard(async () => {
+    const f = S.firms.find(x => x.id === id);
+    await M.updateDoc(M.doc(db, 'firms', id), { disabled: false });
+    const us = await getDocs(query(M.collection(db, 'users'), where('firmId', '==', id)));
+    for (const u of us.docs) await M.updateDoc(u.ref, { role: u.data().was || 'admin' });
+    if (!us.docs.length && f.ownerEmail) await M.setDoc(M.doc(db, 'invites', f.ownerEmail.toLowerCase()), { role: 'admin', firmId: id, name: f.ownerName || '', firmName: f.name, createdAt: serverTimestamp() });
+    S.firms = null; render();
+  }, 'Access given again'),
   vert: ({ id }) => { const x = VERTS.find(v => v[0] === id); if (!x) return; S.vert = id; A.go({ v: x[4] }); },
   payUrlSave: () => { const u = document.getElementById('payUrl')?.value.trim(); if (!/^https?:\/\//.test(u || '')) return toast('Enter the full address, starting with https://'); try { localStorage.setItem('cad-payroll-url', u); } catch { /* private mode */ } toast('Saved'); render(); },
   go: ({ v }) => { S.fab = false; if (v === 'due') { S.dueDay = ''; if (S.dueOpen?.has('*')) S.dueOpen = new Set(); } if (v === 'settings') S.setTab = null; S.view = v; window.scrollTo(0, 0); S.importRows = v === 'import' ? S.importRows : null; render(); if (v === 'settings') loadStaff(); },
@@ -1710,6 +1790,18 @@ async function setAccess(uid, revoked) {
 
 /* ================= forms ================= */
 const F = {
+  firmAdd: fd => guard(async () => {
+    const name = String(fd.get('name')).trim(), email = String(fd.get('email')).trim().toLowerCase(), owner = String(fd.get('owner')).trim();
+    const fid = 'f' + Date.now().toString(36);
+    await M.setDoc(M.doc(db, 'firms', fid), { name, ownerName: owner, ownerEmail: email, createdAt: serverTimestamp(), by: S.profile.email });
+    await M.setDoc(M.doc(db, 'invites', email), { role: 'admin', firmId: fid, name: owner, firmName: name, createdAt: serverTimestamp() });
+    S.firms = null; render();
+  }, 'Firm added – ask them to sign in at this same address'),
+  inviteStaff: fd => guard(async () => {
+    const email = String(fd.get('email')).trim().toLowerCase();
+    await M.setDoc(M.doc(db, 'invites', email), { role: 'admin', ...(FID ? { firmId: FID } : {}), name: String(fd.get('name')).trim(), createdAt: serverTimestamp() });
+    render();
+  }, 'Allowed – they get access the first time they sign in'),
   setBooks: fd => { const set = (k, v) => { try { localStorage.setItem(k, v); } catch { /* private mode */ } };
     set('tallyPort', String(fd.get('port') || '').replace(/\D/g, '') || '9000'); set('cadesk.aiKey', String(fd.get('key') || '').trim()); set('cadesk.aiModel', String(fd.get('model') || '').trim() || 'claude-sonnet-5-5'); set('cadesk.readMode', fd.get('mode') || 'both');
     toast('Saved'); render(); },
@@ -1822,7 +1914,7 @@ const F = {
     const email = fd.get('email').trim();
     const cred = await createUserWithEmailAndPassword(secAuth(), email, fd.get('pw'));
     await signOut(secAuth());
-    await setDoc(doc(db, 'users', cred.user.uid), { role: 'client', clientId: S.cid, email, name: S.client.name || '', createdAt: serverTimestamp() });
+    await setDoc(doc(db, 'users', cred.user.uid), { role: 'client', clientId: S.cid, ...(FID ? { firmId: FID } : {}), email, name: S.client.name || '', createdAt: serverTimestamp() });
     await updateDoc(doc(db, 'clients', S.cid), { portalUsers: arrayUnion({ uid: cred.user.uid, email }) });
     await openClient(S.cid, 'access'); await loadClients(); render();
   }, 'Client login created — share the email and temporary password with the client'),
@@ -1830,7 +1922,7 @@ const F = {
     const email = fd.get('email').trim();
     const cred = await createUserWithEmailAndPassword(secAuth(), email, fd.get('pw'));
     await signOut(secAuth());
-    await setDoc(doc(db, 'users', cred.user.uid), { role: 'admin', name: fd.get('name').trim(), email, createdAt: serverTimestamp() });
+    await setDoc(doc(db, 'users', cred.user.uid), { role: 'admin', ...(FID ? { firmId: FID } : {}), name: fd.get('name').trim(), email, createdAt: serverTimestamp() });
     render(); loadStaff();
   }, 'Staff login created'),
   firm: fd => guard(async () => {

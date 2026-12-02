@@ -5,8 +5,13 @@ service cloud.firestore {
     function signedIn() { return request.auth != null; }
     function me() { return get(/databases/$(database)/documents/users/$(request.auth.uid)).data; }
     function hasProfile() { return signedIn() && exists(/databases/$(database)/documents/users/$(request.auth.uid)); }
-    function isAdmin() { return hasProfile() && me().role == 'admin'; }
-    function isClientOf(cid) { return hasProfile() && me().role == 'client' && me().clientId == cid; }
+    function myFirm() { return me().get('firmId', ''); }
+    // SM Consultancy (the host firm): users without a firmId. Other CA firms: users with firmId, data under /firms/{firmId}.
+    function isAdmin() { return hasProfile() && me().role == 'admin' && myFirm() == ''; }
+    function isClientOf(cid) { return hasProfile() && me().role == 'client' && myFirm() == '' && me().clientId == cid; }
+    function isFirmAdmin(fid) { return hasProfile() && me().role == 'admin' && myFirm() == fid; }
+    function isFirmClientOf(fid, cid) { return hasProfile() && me().role == 'client' && myFirm() == fid && me().clientId == cid; }
+    function myEmail() { return request.auth.token.email.lower(); }
 
     // Firm settings. Readable by anyone so the login page can show the firm name.
     // Created exactly once, together with the owner's admin profile (first-time setup).
@@ -19,15 +24,66 @@ service cloud.firestore {
       allow delete: if false;
     }
 
-    // Login profiles: role = admin | client | revoked
+    // Login profiles: role = admin | client | revoked; firmId set for other CA firms
     match /users/{uid} {
-      allow read: if signedIn() && (request.auth.uid == uid || isAdmin());
+      allow read: if signedIn() && (request.auth.uid == uid || isAdmin()
+        || (hasProfile() && me().role == 'admin' && myFirm() != '' && resource.data.get('firmId', '') == myFirm()));
       allow create: if isAdmin()
+        // another firm's admin creating its own staff / client logins
+        || (hasProfile() && me().role == 'admin' && myFirm() != '' && request.resource.data.get('firmId', '') == myFirm())
+        // first-time setup of the host firm
         || (signedIn() && request.auth.uid == uid
             && request.resource.data.role == 'admin'
             && !exists(/databases/$(database)/documents/meta/setup)
-            && existsAfter(/databases/$(database)/documents/meta/setup));
-      allow update, delete: if isAdmin();
+            && existsAfter(/databases/$(database)/documents/meta/setup))
+        // someone given access by email signing in for the first time: exactly what the invite says
+        || (signedIn() && request.auth.uid == uid && request.auth.token.email_verified == true
+            && exists(/databases/$(database)/documents/invites/$(myEmail()))
+            && request.resource.data.role == get(/databases/$(database)/documents/invites/$(myEmail())).data.role
+            && request.resource.data.get('firmId', '') == get(/databases/$(database)/documents/invites/$(myEmail())).data.get('firmId', ''));
+      allow update, delete: if isAdmin()
+        || (hasProfile() && me().role == 'admin' && myFirm() != '' && resource.data.get('firmId', '') == myFirm() && request.resource.data.get('firmId', '') == myFirm());
+    }
+
+    // Access given by email (other CA firms' owners, Google-account staff)
+    match /invites/{email} {
+      allow read: if signedIn() && (myEmail() == email || isAdmin());
+      allow create, update, delete: if isAdmin()
+        || (hasProfile() && me().role == 'admin' && myFirm() != '' && request.resource.data.get('firmId', '') == myFirm());
+    }
+
+    // The list of other CA firms: managed by the host firm; each firm can read its own entry
+    match /firms/{fid} {
+      allow read: if isAdmin() || (hasProfile() && myFirm() == fid);
+      allow write: if isAdmin();
+
+      // Everything of another CA firm: only that firm's CA/staff; its clients read their own record
+      match /clients/{cid} {
+        allow read: if isFirmAdmin(fid) || isFirmClientOf(fid, cid);
+        allow write: if isFirmAdmin(fid);
+        match /{sub=**} {
+          allow read: if isFirmAdmin(fid) || isFirmClientOf(fid, cid);
+          allow write: if isFirmAdmin(fid);
+        }
+        match /docs/{d} {
+          allow create: if isFirmClientOf(fid, cid) && request.resource.data.category in ['Payment challan', 'Input data'] && request.resource.data.byRole == 'client';
+        }
+        match /docs/{d}/chunks/{k} { allow create: if isFirmClientOf(fid, cid); }
+        match /filings/{f} {
+          allow create, update: if isFirmClientOf(fid, cid) && request.resource.data.status == 'filed' && request.resource.data.paid == true && request.resource.data.byRole == 'client';
+        }
+      }
+      match /meta/{d} {
+        allow read: if hasProfile() && myFirm() == fid;
+        allow write: if isFirmAdmin(fid);
+      }
+      match /tasks/{t} {
+        allow read: if isFirmAdmin(fid) || (hasProfile() && me().role == 'client' && myFirm() == fid && resource.data.clientId == me().clientId);
+        allow write: if isFirmAdmin(fid);
+        allow update: if hasProfile() && me().role == 'client' && myFirm() == fid && resource.data.clientId == me().clientId
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['pay', 'status', 'ack', 'done', 'log', 'updatedAt'])
+          && request.resource.data.status == 'Completed';
+      }
     }
 
     // Each client and everything under it: CA/staff full access, the client read-only.
@@ -53,22 +109,23 @@ service cloud.firestore {
 
     // Task manager masters (workflow, staff, counters)
     match /meta/{d} {
-      allow read: if signedIn();
+      allow read: if signedIn() && (hasProfile() && myFirm() == '');
       allow write: if isAdmin();
     }
 
     // Tasks: CA/staff full access; a client can read only tasks for its own client record
     match /tasks/{t} {
-      allow read: if isAdmin() || (hasProfile() && me().role == 'client' && resource.data.clientId == me().clientId);
+      allow read: if isAdmin() || (hasProfile() && me().role == 'client' && myFirm() == '' && resource.data.clientId == me().clientId);
       allow write: if isAdmin();
       // the client can close its own payment task by uploading the challan
-      allow update: if hasProfile() && me().role == 'client' && resource.data.clientId == me().clientId
+      allow update: if hasProfile() && me().role == 'client' && myFirm() == '' && resource.data.clientId == me().clientId
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['pay', 'status', 'ack', 'done', 'log', 'updatedAt'])
         && request.resource.data.status == 'Completed';
     }
 
-    // Dashboard and "Export all" query across clients — CA/staff only.
-    match /{path=**}/filings/{f} { allow read: if isAdmin(); }
-    match /{path=**}/credentials/{c} { allow read: if isAdmin(); }
+    // Dashboard and "Export all" query across clients. The host firm reads its own (and, being the host, technically all);
+    // another firm only rows stamped with its firmId (CA Desk always queries with that filter).
+    match /{path=**}/filings/{f} { allow read: if isAdmin() || (hasProfile() && me().role == 'admin' && myFirm() != '' && resource.data.get('firmId', '') == myFirm()); }
+    match /{path=**}/credentials/{c} { allow read: if isAdmin() || (hasProfile() && me().role == 'admin' && myFirm() != '' && resource.data.get('firmId', '') == myFirm()); }
   }
 }
