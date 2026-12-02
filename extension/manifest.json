@@ -1,14 +1,26 @@
 {
   "manifest_version": 3,
-  "name": "CA Desk Autofill",
-  "version": "1.0.0",
-  "description": "When you click Login in CA Desk, opens the compliance portal and fills the saved user ID and password. You enter the CAPTCHA/OTP.",
-  "permissions": ["storage"],
-  "background": { "service_worker": "background.js" },
+  "name": "CA Desk Helper",
+  "version": "1.7.0",
+  "description": "CA Desk helper: portal login autofill (you type CAPTCHA/OTP), Tally data on this computer, and the GSTR-1 autopilot: upload JSON, generate summary, and after you file, save the ARN and PDF to CA Desk, and checks GST return filing frequency (you type the CAPTCHA).",
+  "permissions": [
+    "downloads",
+    "nativeMessaging",
+    "storage"
+  ],
+  "background": {
+    "service_worker": "background.js"
+  },
   "content_scripts": [
     {
-      "matches": ["https://smishra724.github.io/*", "http://localhost/*", "http://127.0.0.1/*"],
-      "js": ["bridge.js"],
+      "matches": [
+        "https://smishra724.github.io/*",
+        "http://localhost/*",
+        "http://127.0.0.1/*"
+      ],
+      "js": [
+        "bridge.js"
+      ],
       "run_at": "document_start"
     },
     {
@@ -23,9 +35,45 @@
         "https://udyamregistration.gov.in/*",
         "https://*.dgft.gov.in/*"
       ],
-      "js": ["fill.js"],
+      "js": [
+        "fill.js"
+      ],
       "run_at": "document_idle",
       "all_frames": true
+    },
+    {
+      "matches": [
+        "https://*.gst.gov.in/*"
+      ],
+      "js": [
+        "gstauto.js"
+      ],
+      "run_at": "document_idle"
+    },
+    {
+      "matches": [
+        "https://return.gst.gov.in/*"
+      ],
+      "js": [
+        "hook.js"
+      ],
+      "run_at": "document_start",
+      "world": "MAIN"
+    },
+    {
+      "matches": [
+        "https://services.gst.gov.in/services/searchtp*"
+      ],
+      "js": [
+        "freq.js"
+      ],
+      "run_at": "document_idle"
     }
+  ],
+  "host_permissions": [
+    "http://127.0.0.1/*",
+    "http://localhost/*",
+    "https://*.gst.gov.in/*",
+    "https://smishra724.github.io/*"
   ]
 }

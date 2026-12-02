@@ -35,14 +35,54 @@ export const filingFor = (map, it, prefix = '') => map[prefix + it.key] || (it.a
 
 // "ITR only" clients (individuals filing just the yearly return): explicit category, or an
 // individual with no GST registration when no category has been chosen yet.
+// Proprietorships are known by the firm's (trade) name; the proprietor's own name is shown under it.
+// An individual registered under GST with a trade name is a proprietorship too.
+export const isProp = c => !!c && (c.constitution === 'Proprietorship' || (c.constitution === 'Individual' && !!c.tradeName && activeRegs(c).length > 0));
+export const dispName = c => !c ? '' : isProp(c) && c.tradeName ? c.tradeName : (c.name || '');
+export const subName = c => !c ? '' : isProp(c) && c.tradeName ? `Prop. ${c.name || ''}` : (c.tradeName && c.tradeName !== c.name ? c.tradeName : '');
+
 export function isItrOnly(c) {
   if (c?.category) return c.category === 'itr';
   return (c?.constitution === 'Individual' || (!c?.constitution && (c?.pan || '')[3] === 'P')) && !activeRegs(c).length;
 }
 
+// Compliance code from a due-item key: "GSTR1-2026-10@09AB…" → "GSTR1", "ADV2-2025" → "ADV", "MSME1H1-2025" → "MSME1"
+export const codeOf = key => { const p = key.split('@')[0].split('-')[0]; return /^ADV\d$/.test(p) ? 'ADV' : p.replace(/H\d$/, ''); };
+
+// Labour law. EPF/ESIC: 15th of next month. PT and LWF dates differ by state — the state of the client's address is used.
+const PT_DAY = { 'Maharashtra': 0, 'Karnataka': 20, 'West Bengal': 21, 'Telangana': 10, 'Andhra Pradesh': 10, 'Gujarat': 15, 'Madhya Pradesh': 10,
+  'Odisha': 10, 'Assam': 28, 'Tamil Nadu': 0, 'Kerala': 0, 'Bihar': 15, 'Jharkhand': 15, 'Punjab': 15, 'Sikkim': 15, 'Meghalaya': 15, 'Tripura': 7, 'Mizoram': 15, 'Manipur': 15, 'Nagaland': 15 }; // 0 = last day of the same month
+const NO_PT = new Set(['Uttar Pradesh', 'Delhi', 'Haryana', 'Rajasthan', 'Himachal Pradesh', 'Uttarakhand', 'Jammu and Kashmir', 'Chandigarh', 'Arunachal Pradesh']);
+const LWF_ANNUAL = new Set(['Karnataka', 'Tamil Nadu', 'Andhra Pradesh', 'Telangana', 'Gujarat', 'Kerala', 'Goa', 'Punjab', 'Chandigarh']);
+const LWF_MONTHLY = new Set(['Haryana']);
+export const flagOn = (c, k) => k === 'epf' || k === 'esic' ? (c[k] ?? !!c.pfesic) : !!c[k];
+
+// Compliances you add yourself on the Compliances page (with a frequency and due day) — set by the app at start
+let CUSTOM = [];
+export function setCustomComps(list) { CUSTOM = (list || []).filter(x => x && x.id && x.code); }
+function customItems(c, from, to, add) {
+  for (const cc of CUSTOM) {
+    if (!cc.freq || cc.freq === 'none' || !(c.services || []).includes(cc.id)) continue;
+    const day = Math.min(28, Math.max(1, +cc.day || 15));
+    if (cc.freq === 'annual') {
+      for (let y = from.getFullYear() - 1; y <= to.getFullYear() + 1; y++) {
+        const mo = Math.min(12, Math.max(1, +cc.month || 4)) - 1, due = new Date(y, mo, day), fy = mo < 3 ? y - 1 : y;
+        add(`${cc.code}-${y}`, cc.name, cc.periodFy === false ? String(y) : fyLabel(cc.after === 'prev' ? fy - 1 : fy), due);
+      }
+      continue;
+    }
+    for (let pm = new Date(from.getFullYear(), from.getMonth() - 7, 1); pm <= to; pm = new Date(pm.getFullYear(), pm.getMonth() + 1, 1)) {
+      const y = pm.getFullYear(), m = pm.getMonth(), id = `${y}-${pad(m + 1)}`, due = new Date(y, m + 1 + (+cc.lag || 0), day);
+      if (cc.freq === 'monthly') add(`${cc.code}-${id}`, cc.name, `${MON[m]} ${y}`, due);
+      else if (cc.freq === 'quarterly' && m % 3 === 2) add(`${cc.code}-${id}`, cc.name, `${qName(m)} ${fyLabel(m < 3 ? y - 1 : y)}`, due);
+      else if (cc.freq === 'halfyearly' && (m === 8 || m === 2)) add(`${cc.code}-${id}`, cc.name, `${m === 8 ? 'Apr–Sep' : 'Oct–Mar'} ${fyLabel(m < 3 ? y - 1 : y)}`, due);
+    }
+  }
+}
+
 export function dueItems(c, from, to) {
   const out = [];
-  if (isItrOnly(c)) c = { ...c, gstRegs: [], gstin: '', tds: false, pfesic: false, constitution: c.constitution || 'Individual', _itr: true };
+  if (isItrOnly(c)) c = { ...c, gstRegs: [], gstin: '', tds: false, pfesic: false, epf: false, esic: false, pt: false, lwf: false, constitution: c.constitution || 'Individual', _itr: true };
   const add = (key, form, period, due, note = '') => {
     if (due >= from && due <= to) out.push({ key, form, period, due, note });
   };
@@ -75,7 +115,7 @@ export function dueItems(c, from, to) {
           gstAdd(r, `GSTR3B-${id}`, 'GSTR-3B (QRMP)', qLabel, nx(QRMP_22.has(r.gstin.slice(0, 2)) ? 22 : 24));
         } else {
           gstAdd(r, `IFF-${id}`, 'IFF', per, nx(13), 'Optional');
-          gstAdd(r, `PMT06-${id}`, 'PMT-06 tax payment', per, nx(25));
+          // PMT-06 is not tracked separately: the tax payment is a status of the GSTR-3B task (Challan generated / Challan paid)
         }
       } else {
         gstAdd(r, `GSTR1-${id}`, 'GSTR-1', per, nx(11));
@@ -83,10 +123,13 @@ export function dueItems(c, from, to) {
       }
     }
     if (c.tds) add(`TDSPAY-${id}`, 'TDS/TCS payment', per, m === 2 ? new Date(y, 3, 30) : nx(7));
-    if (c.pfesic) {
-      add(`EPF-${id}`, 'EPF ECR & payment', per, nx(15));
-      add(`ESIC-${id}`, 'ESIC contribution', per, nx(15));
-    }
+    if (flagOn(c, 'epf')) add(`EPF-${id}`, 'EPF ECR & payment', per, nx(15));
+    if (flagOn(c, 'esic')) add(`ESIC-${id}`, 'ESIC contribution', per, nx(15));
+    if (c.pt && !NO_PT.has(c.state)) { const st = c.state || '', d = PT_DAY[st]; add(`PT-${id}`, 'Professional tax (PT)', per, d === 0 ? new Date(y, m + 1, 0) : nx(d || 15), st ? '' : 'Set client state for exact date'); }
+    if (c.lwf && LWF_MONTHLY.has(c.state)) add(`LWF-${id}`, 'Labour welfare fund (LWF)', per, nx(15));
+    if (c.lwf && !LWF_MONTHLY.has(c.state) && !LWF_ANNUAL.has(c.state) && (m === 5 || m === 11))
+      add(`LWF-${id}`, 'Labour welfare fund (LWF)', `${m === 5 ? 'Jan–Jun' : 'Jul–Dec'} ${y}`, nx(15), c.state ? '' : 'Half-yearly; check state');
+    if (c.lwf && LWF_ANNUAL.has(c.state) && m === 11) add(`LWF-${id}`, 'Labour welfare fund (LWF)', `${y}`, nx(15), 'Annual');
   }
 
   // Annual / quarterly items, by financial year (fy = starting calendar year)
@@ -126,7 +169,9 @@ export function dueItems(c, from, to) {
       add(`DIR3-${fy}`, 'DIR-3 KYC (partners)', L, new Date(ay, 8, 30));
     }
   }
-  return out.sort((a, b) => a.due - b.due || a.form.localeCompare(b.form));
+  const off = new Set(c.off || []); // compliances switched off for this client on the Compliances page
+  customItems(c, from, to, add);
+  return out.filter(i => !off.has(codeOf(i.key))).sort((a, b) => a.due - b.due || a.form.localeCompare(b.form));
 }
 
 export const fmtDate = d => d ? `${pad(d.getDate())}-${MON[d.getMonth()]}-${d.getFullYear()}` : '';

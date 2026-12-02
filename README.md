@@ -18,6 +18,8 @@ You (and staff) manage everything; each client logs in and sees only their own d
 
 **Auto-fill from documents** — upload a GST certificate (REG-06), PAN card, TAN letter, Aadhaar, Certificate of Incorporation or LLP incorporation/deed as PDF or photo. Digital PDFs are read directly; scans and photos are OCR'd in the browser (nothing is sent to any server). You review every field, tick what to apply, and the document is filed under the client.
 
+**GSTR-1 from Tally** — on Due dates, **File** on a GSTR-1 / IFF row → **Fetch from Tally** reads the month's (or QRMP quarter's) sales, credit and debit notes from Tally over its ODBC/HTTP port (default 9000) through the CA Desk Helper extension, builds the portal JSON (B2B, B2CL, B2CS, CDNR, CDNUR, nil, HSN B2B/B2C, documents issued), checks it, and then guides upload on the portal and reads the ARN from the filed PDF.
+
 **One-click portal login** — with the included Chrome extension, **Login** opens the portal and fills the user ID and password (and TAN on TRACES; on Income Tax it fills the password after you click Continue). You enter CAPTCHA / OTP and sign in. Without the extension, Login opens the portal and copies the password.
 
 ## Import from Google Drive
@@ -46,6 +48,18 @@ Open the site in Chrome / Edge → address bar **Install** icon (or ⋮ → Cast
 - Uploading a GST certificate for a client that already exists (same PAN) **adds that GSTIN** as another registration.
 - Excel import: one row per GSTIN; rows with the same PAN are combined into one client. Export writes one row per GSTIN.
 - Clients created before this change keep working: their single GSTIN becomes the first registration and existing filed records and GST login stay linked to it.
+
+## Browser extension — CA Desk Suite
+CA Desk Helper and GST Desk are now **one Chrome extension, CA Desk Suite** (source: repo `smishra724/gst-desk`, folder `extension/`). Install, download and update it from **Settings → Browser extension — CA Desk Suite**. It contains the portal helper (login autofill, Tally link, GSTR-1 autopilot, filing-frequency check, DSC reader link) and GST Desk. The old `extension/` folder in this repo (CA Desk Helper 1.x) is kept only for reference and is no longer offered; if both are installed, CA Desk asks you to remove the old one. The DSC reader must be reinstalled once, because the extension ID changed.
+
+## GST Desk (GST portal extension)
+Menu → **GST Desk**. GST Desk is a separate Chrome extension for the GST portal: bulk GSTR-1 / 2B / 3B downloads, import of a client's details from the GST portal, new-registration filling and Tally GST work.
+- **Set up GST Desk** writes the extension into a *GST Desk* folder you choose; then load it once in chrome://extensions (Developer mode → Load unpacked).
+- **Update GST Desk now** writes new versions into that folder and restarts it; with "Allow on every visit" CA Desk keeps it updated on its own.
+- **Masters ↔ GST Desk are linked**: on opening CA Desk, after saving a client / GST registration / login, and when GST Desk changes something, both sides are brought in step — clients with a GSTIN go to GST Desk with their GST login, and a GST ID/password changed in GST Desk (or captured on the GST portal) is saved back on the master (the newer one wins). Clients that exist only in GST Desk are listed to *Add to Masters* or *Link* to an existing master.
+- **Send clients to GST Desk** (manual): every active GSTIN becomes a GST Desk client with its GST portal user ID and password (stored encrypted inside GST Desk). Sending again only fills blanks; tick *Replace GST Desk passwords that differ* to overwrite.
+- **Open in GST Desk** (GST registrations tab or the GST Desk page) sends that client and opens it in GST Desk.
+- The page also shows how many clients GST Desk has, the download queue and recent files.
 
 ## Task manager
 Inspired by ERPCA's workflow model.
@@ -108,3 +122,12 @@ firebase-config.js                 your Firebase keys
 firestore.rules                    security rules — paste into Firebase console
 extension/                         CA Desk Autofill Chrome extension
 ```
+
+
+## Other CA firms (multi-firm)
+
+The host firm (SM Consultancy) keeps its data at the top level (`clients`, `tasks`, `meta`). Every other CA firm gets
+its own space under `firms/{firmId}/…` and its users carry `firmId`; CA Desk prefixes every read/write automatically.
+Add a firm in **Settings → General → Other CA firms** (firm name + the owner's sign-in email); the owner signs in with
+that email (Google sign-in, or an email-verified password login) and lands in an empty CA Desk of their own.
+**Publish the latest `firestore.rules`** in the Firebase console before adding the first firm.
