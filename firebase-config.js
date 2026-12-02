@@ -1,10 +1,21 @@
-// Firebase web-app keys for project ca-desk-ee7b0. These keys are not secret;
-// data is protected by firestore.rules.
-export const firebaseConfig = {
-  apiKey: "AIzaSyAyaC8rkXpw-Kt22aXNWBRCcroC9jVieW0",
-  authDomain: "ca-desk-ee7b0.firebaseapp.com",
-  projectId: "ca-desk-ee7b0",
-  storageBucket: "ca-desk-ee7b0.firebasestorage.app",
-  messagingSenderId: "849362120388",
-  appId: "1:849362120388:web:bbd75bb35f298a6fdfe391"
+// Import the functions you need from the SDKs you need
+import { initializeApp } from "firebase/app";
+import { getAnalytics } from "firebase/analytics";
+// TODO: Add SDKs for Firebase products that you want to use
+// https://firebase.google.com/docs/web/setup#available-libraries
+
+// Your web app's Firebase configuration
+// For Firebase JS SDK v7.20.0 and later, measurementId is optional
+const firebaseConfig = {
+  apiKey: "AIzaSyAwhJlTOfmDhm6-VCEtuhvWByOHft0wR8c",
+  authDomain: "ca-pms-11c9d.firebaseapp.com",
+  projectId: "ca-pms-11c9d",
+  storageBucket: "ca-pms-11c9d.firebasestorage.app",
+  messagingSenderId: "177738295979",
+  appId: "1:177738295979:web:6282f071eaa67613ae65ee",
+  measurementId: "G-2TNF4X99YR"
 };
+
+// Initialize Firebase
+const app = initializeApp(firebaseConfig);
+const analytics = getAnalytics(app);
