@@ -306,28 +306,19 @@ const NAV_ICON = {
   gstdesk: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M7 9h10M7 13h6M15 15.5l1.5 1.5 3-3"/>',
   settings: '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/>',
 };
-// Four verticals: CA Desk (CRM) · GST Desk · Books · Vetan Payroll – each with its own menu
+// Verticals: CA Desk (CRM) · GST Desk – each with its own menu (Books and Vetan Payroll removed on request; Vetan Payroll is a separate app)
 const VERTS = [
   ['crm', 'CA Desk (CRM)', '', ['dashboard', 'clients', 'due', 'tasks', 'comps', 'dsc', 'import'], 'dashboard'],
   ['gst', 'GST Desk', '', ['gstdesk'], 'gstdesk'],
   // Books (bookkeeping, books status) removed from the menu on request – its data stays saved
-  ['pay', 'Vetan Payroll', '', ['payroll'], 'payroll'],
 ];
-const NAV_LABEL = { dashboard: 'Dashboard', clients: 'Masters', due: 'To-do list', tasks: 'Tasks', comps: 'Compliances', dsc: 'DSC register', import: 'Excel import', gstdesk: 'GST Desk', books: 'Bookkeeping', bstat: 'Books status', payroll: 'Vetan Payroll' };
+const NAV_LABEL = { dashboard: 'Dashboard', clients: 'Masters', due: 'To-do list', tasks: 'Tasks', comps: 'Compliances', dsc: 'DSC register', import: 'Excel import', gstdesk: 'GST Desk', books: 'Bookkeeping', bstat: 'Books status' };
 const VIEW_VERT = v => (VERTS.find(x => x[3].includes(v) || (v === 'client' && x[0] === 'crm') || (['task', 'workflow'].includes(v) && x[0] === 'crm')) || [])[0];
 const curVert = () => {
   if (!S.vertInit) { S.vertInit = true; let sv = ''; try { sv = localStorage.getItem('cad-vert') || ''; } catch { /* private mode */ }
     const x = VERTS.find(v => v[0] === sv); if (x && S.view === 'dashboard' && sv !== 'crm') S.view = x[4]; }
   const v = VIEW_VERT(S.view); if (v) S.vert = v; if (!S.vert) { try { S.vert = localStorage.getItem('cad-vert') || 'crm'; } catch { S.vert = 'crm'; } } if (!VERTS.some(x => x[0] === S.vert)) S.vert = 'crm'; try { localStorage.setItem('cad-vert', S.vert); } catch { /* private mode */ } return S.vert; };
-const PAYROLL_URL = () => { try { return localStorage.getItem('cad-payroll-url') || 'https://smishra724.github.io/vetan-payroll/'; } catch { return 'https://smishra724.github.io/vetan-payroll/'; } };
-function vPayroll() {
-  return `<section class="card"><div class="row-between wrap"><div><h2>Vetan Payroll</h2><p class="muted">Payroll &amp; HR for your clients – salary processing, payslips, PF / ESIC / PT and Form 16. It opens in its own tab.</p></div>
-      <div class="btns"><a class="btn primary" href="${esc(PAYROLL_URL())}" target="_blank" rel="noopener">Open Vetan Payroll ↗</a></div></div>
-    <div class="grid mt" style="max-width:720px"><label class="span2">Vetan Payroll address<input id="payUrl" value="${esc(PAYROLL_URL())}" placeholder="https://…"></label>
-      <div class="span2 btns"><button class="sm" data-act="payUrlSave">Save address</button></div></div>
-    <p class="muted small mt">Payroll-related due dates (payslips, EPF, ESIC, PT, LWF) stay in CA Desk → To-do list.</p></section>`;
-}
-const PAGE_TITLE = { payroll: 'Vetan Payroll',  dashboard: 'Dashboard', due: 'To-do list', tasks: 'Tasks', task: 'Task', workflow: 'Work categories', clients: 'Masters', client: 'Master', books: 'Bookkeeping', bstat: 'Books status', comps: 'Compliances', dsc: 'DSC register', gstdesk: 'GST Desk', import: 'Excel import', settings: 'Settings' };
+const PAGE_TITLE = { dashboard: 'Dashboard', due: 'To-do list', tasks: 'Tasks', task: 'Task', workflow: 'Work categories', clients: 'Masters', client: 'Master', books: 'Bookkeeping', bstat: 'Books status', comps: 'Compliances', dsc: 'DSC register', gstdesk: 'GST Desk', import: 'Excel import', settings: 'Settings' };
 function render() {
   if (!S.profile) return;
   const vert = curVert();
@@ -408,7 +399,6 @@ function body() {
     case 'comps': return vComps();
     case 'dsc': return DSC.view();
     case 'gstdesk': return GD.view();
-    case 'payroll': return vPayroll();
     case 'books': return BK.view();
     case 'bstat': return BS.view();
     case 'tasks': return T.vTasks();
@@ -1283,7 +1273,7 @@ const extCard = (compact = false) => {
     <p class="muted small mt">One Chrome extension for everything – nothing to install on the computer. <b>GST Desk</b> (client master linked with your Masters, GST registration filling, bulk GSTR-1/2B/3B downloads, import from GST portal, Tally &amp; GST work, GSTR-1 upload) and the <b>portal helper</b> – fills the user ID and password on GST, Income Tax, TRACES, MCA, EPFO and ESIC when you click Login (you type the CAPTCHA/OTP), lets CA Desk read from Tally and checks filing frequency. It only runs on CA Desk and those portals and never changes Tally data unless you approve entries in CA Desk.</p>`;
 };
 // Settings: one page with a tab per module – opens on the module you are in; every module's settings reachable from anywhere
-const SET_TABS = [['general', 'General'], ['crm', 'CA Desk (CRM)'], ['gst', 'GST Desk'], ['pay', 'Vetan Payroll']];
+const SET_TABS = [['general', 'General'], ['crm', 'CA Desk (CRM)'], ['gst', 'GST Desk']];
 const lsGet = k => { try { return localStorage.getItem(k) || ''; } catch { return ''; } };
 // Other CA firms using CA Desk on your Firebase (only you, the host, see this). Each firm sees only its own data.
 function firmsCard() {
@@ -1298,7 +1288,7 @@ function firmsCard() {
       <div class="span2"><button class="primary">Add firm</button></div></form></section>`;
 }
 function vSettings() {
-  const tab = S.setTab || ({ gst: 'gst', pay: 'pay' }[S.vert] || 'general');
+  const tab = S.setTab || ({ gst: 'gst' }[S.vert] || 'general');
   const tabs = `<div class="set-tabs">${SET_TABS.map(([k, l]) => `<button class="${tab === k ? 'on' : ''}" data-act="setTab" data-t="${k}">${l}</button>`).join('')}</div>`;
   const body = {
     general: `
@@ -1361,11 +1351,6 @@ function vSettings() {
       <p class="span2 muted small">The key is kept only in this browser on this computer; Anthropic bills its use to you.</p>
       <div class="span2"><button class="primary">Save</button></div></form></section>
   <section class="card"><h2>Bank rules &amp; Zoho Books</h2><p class="muted small">Kept per client: Books → Bookkeeping → pick the client → 🏦 Bank import → Rules, or Zoho Books → ⚙.</p><button data-act="go" data-v="books">Open Bookkeeping</button></section>`,
-    pay: `
-  <section class="card"><h2>Vetan Payroll</h2>
-    <form data-form="setPay" class="grid narrow"><label class="span2">Vetan Payroll address<input name="url" value="${esc(PAYROLL_URL())}" placeholder="https://…"></label>
-      <div class="span2"><button class="primary">Save</button></div></form>
-    <p class="muted small">Payroll due dates (payslips, EPF, ESIC, PT, LWF) are in CA Desk → To-do list.</p></section>`,
   }[tab];
   return tabs + body;
 }
@@ -1428,7 +1413,6 @@ const A = {
     S.firms = null; render();
   }, 'Access given again'),
   vert: ({ id }) => { const x = VERTS.find(v => v[0] === id); if (!x) return; S.vert = id; A.go({ v: x[4] }); },
-  payUrlSave: () => { const u = document.getElementById('payUrl')?.value.trim(); if (!/^https?:\/\//.test(u || '')) return toast('Enter the full address, starting with https://'); try { localStorage.setItem('cad-payroll-url', u); } catch { /* private mode */ } toast('Saved'); render(); },
   go: ({ v }) => { S.fab = false; if (v === 'due') { S.dueDay = ''; if (S.dueOpen?.has('*')) S.dueOpen = new Set(); } if (v === 'settings') S.setTab = null; S.view = v; window.scrollTo(0, 0); S.importRows = v === 'import' ? S.importRows : null; render(); if (v === 'settings') loadStaff(); },
   open: ({ id, tab }) => guard(async () => { await openClient(id, tab || 'master'); render(); }),
   tab: ({ t }) => { S.tab = t; render(); },
@@ -1805,7 +1789,6 @@ const F = {
   setBooks: fd => { const set = (k, v) => { try { localStorage.setItem(k, v); } catch { /* private mode */ } };
     set('tallyPort', String(fd.get('port') || '').replace(/\D/g, '') || '9000'); set('cadesk.aiKey', String(fd.get('key') || '').trim()); set('cadesk.aiModel', String(fd.get('model') || '').trim() || 'claude-sonnet-5-5'); set('cadesk.readMode', fd.get('mode') || 'both');
     toast('Saved'); render(); },
-  setPay: fd => { const u = String(fd.get('url') || '').trim(); if (!/^https?:\/\//.test(u)) return toast('Enter the full address, starting with https://'); try { localStorage.setItem('cadesk-payroll-url'.replace('cadesk-', 'cad-'), u); } catch { /* private mode */ } toast('Saved'); render(); },
   login: fd => guard(() => signInWithEmailAndPassword(auth, fd.get('email').trim(), fd.get('pw'))),
   setup: fd => guard(async () => {
     settingUp = true;
